@@ -25,3 +25,5 @@ yarn-error.log*
 # Ignore environment variables
 .env
 .env.local
+# Vite
+/dist
