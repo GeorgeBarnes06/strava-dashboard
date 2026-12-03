@@ -35,7 +35,7 @@ const config = {
   clientSecret: process.env.STRAVA_CLIENT_SECRET || process.env.REACT_APP_STRAVA_CLIENT_SECRET,
   atlasUri: process.env.ATLAS_URI,
   appUrl: (process.env.APP_URL || 'http://localhost:5173').replace(/\/$/, ''),
-  port: Number(process.env.PORT) || 5000,
+  port: Number(process.env.PORT) || 5050,
   dbName: process.env.DB_NAME || 'StravaData',
   production: process.env.NODE_ENV === 'production',
 };

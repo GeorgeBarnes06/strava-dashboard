@@ -85,12 +85,12 @@ STRAVA_CLIENT_ID=your-client-id
 STRAVA_CLIENT_SECRET=your-client-secret
 ATLAS_URI=mongodb+srv://<user>:<password>@<cluster>.mongodb.net/
 APP_URL=http://localhost:5173
-PORT=5000
+PORT=5050
 ```
 
 ### Run
 ```bash
-npm run dev      # API on :5000 + Vite on :5173, both with reload on change
+npm run dev      # API on :5050 + Vite on :5173, both with reload on change
 ```
 Open http://localhost:5173 and click **Connect with Strava**.
 
