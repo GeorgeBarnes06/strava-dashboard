@@ -11,7 +11,8 @@ import { useLocalStorage } from './hooks/useLocalStorage.js';
 import { createDemoApi } from './lib/demo.js';
 
 const AUTO_SYNC_AFTER_MS = 60 * 60 * 1000; // refresh in the background if the cache is over an hour old
-const MAX_SYNC_ROUNDS = 4; // each round is up to 25 Strava pages
+const MAX_SYNC_ROUNDS = 4;
+const EFFORTS_RETRY_MS = 15 * 60 * 1000; // Strava's short rate-limit window // each round is up to 25 Strava pages
 
 function readAuthError() {
   const params = new URLSearchParams(window.location.search);
@@ -80,6 +81,11 @@ export default function App() {
       setAthlete((a) => ({ ...a, lastSyncedAt: result.lastSyncedAt }));
       if (saved > 0) setNotice({ tone: 'success', text: `Imported ${saved} new ${saved === 1 ? 'run' : 'runs'} from Strava.` });
       if (result.hasMore) setNotice({ tone: 'info', text: 'You have a lot of history! Sync again in a few minutes to import the rest.' });
+      else if (result.effortsPending > 0 && result.effortsChecked > 0)
+        setNotice({
+          tone: 'info',
+          text: `Checked ${result.effortsChecked} more runs for best efforts; ${result.effortsPending} to go. Strava limits requests, so sync again in about 15 minutes.`,
+        });
     } catch (err) {
       handleError(err);
     } finally {
@@ -98,7 +104,10 @@ export default function App() {
         setAthlete(me);
         setActivities(cached);
         setStatus('ready');
-        const stale = !me.lastSyncedAt || Date.now() - new Date(me.lastSyncedAt).getTime() > AUTO_SYNC_AFTER_MS;
+        const sinceSync = me.lastSyncedAt ? Date.now() - new Date(me.lastSyncedAt).getTime() : Infinity;
+        // Keep importing best efforts in the background once Strava's 15-minute window has reset.
+        const effortsPending = cached.some((a) => a.effortsChecked === false);
+        const stale = sinceSync > AUTO_SYNC_AFTER_MS || (effortsPending && sinceSync > EFFORTS_RETRY_MS);
         if (stale && !client.isDemo) sync();
       } catch (err) {
         if (cancelled) return;

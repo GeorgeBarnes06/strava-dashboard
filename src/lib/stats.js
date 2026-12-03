@@ -7,11 +7,12 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * cool-down jogs usually make a run a bit *longer* than the target, rarely shorter.
  */
 export const DISTANCE_PRESETS = [
-  { id: '1mi', label: '1 Mile', meters: METERS_PER_MILE },
-  { id: '5k', label: '5K', meters: 5 * METERS_PER_KM },
-  { id: '10k', label: '10K', meters: 10 * METERS_PER_KM },
-  { id: 'half', label: 'Half Marathon', meters: 21.0975 * METERS_PER_KM },
-  { id: 'marathon', label: 'Marathon', meters: 42.195 * METERS_PER_KM },
+  // effortKey matches the name of Strava's best effort for that distance.
+  { id: '1mi', label: '1 Mile', meters: METERS_PER_MILE, effortKey: '1 mile' },
+  { id: '5k', label: '5K', meters: 5 * METERS_PER_KM, effortKey: '5k' },
+  { id: '10k', label: '10K', meters: 10 * METERS_PER_KM, effortKey: '10k' },
+  { id: 'half', label: 'Half Marathon', meters: 21.0975 * METERS_PER_KM, effortKey: 'half-marathon' },
+  { id: 'marathon', label: 'Marathon', meters: 42.195 * METERS_PER_KM, effortKey: 'marathon' },
 ];
 
 export function distanceWindow(targetMeters) {
@@ -144,4 +145,22 @@ export function weeklyVolume(activities, weeks = 16, now = new Date()) {
     }
   }
   return buckets;
+}
+
+/**
+ * Strava best efforts for one distance across all runs, fastest first.
+ * These include the fastest 5 km *inside* longer runs, which is how Strava
+ * defines a PB, so they can beat any whole run of that distance.
+ */
+export function bestEffortsFor(activities, key) {
+  if (!key) return [];
+  return activities
+    .filter((a) => a.bestEfforts?.[key] != null)
+    .map((a) => ({ activity: a, time: a.bestEfforts[key] }))
+    .sort((a, b) => a.time - b.time);
+}
+
+/** How many runs haven't been checked for best efforts yet. */
+export function effortsPendingCount(activities) {
+  return activities.filter((a) => a.effortsChecked === false).length;
 }

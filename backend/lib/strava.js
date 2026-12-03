@@ -78,6 +78,59 @@ export async function fetchActivityPage({ accessToken, page, after }) {
   return res.json();
 }
 
+// Strava rate limits are reported in headers as "15-minute,daily" pairs.
+function parseRatePair(value) {
+  const toNumber = (part) => (part != null && part.trim() !== '' && Number.isFinite(Number(part)) ? Number(part) : null);
+  const [short, daily] = value ? String(value).split(',') : [];
+  return { short: toNumber(short), daily: toNumber(daily) };
+}
+
+export function readRateLimits(headers) {
+  // Newer apps get separate (lower) read limits; fall back to the overall ones.
+  const usage = parseRatePair(headers.get('x-readratelimit-usage') ?? headers.get('x-ratelimit-usage'));
+  const limit = parseRatePair(headers.get('x-readratelimit-limit') ?? headers.get('x-ratelimit-limit'));
+  return { usage, limit };
+}
+
+/** True when we should stop making requests to leave headroom under Strava's limits. */
+export function nearRateLimit({ usage, limit }, reserveShort = 5, reserveDaily = 50) {
+  if (usage.short != null && limit.short != null && usage.short >= limit.short - reserveShort) return true;
+  if (usage.daily != null && limit.daily != null && usage.daily >= limit.daily - reserveDaily) return true;
+  return false;
+}
+
+/** Full activity, which (unlike the list endpoint) includes best_efforts. */
+export async function fetchActivityDetail({ accessToken, id }) {
+  const res = await fetch(`${STRAVA_API}/activities/${id}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  const rate = readRateLimits(res.headers);
+  if (res.status === 429) return { rateLimited: true, rate };
+  if (res.status === 404) return { activity: null, rate }; // deleted on Strava since we synced it
+  if (!res.ok) throw new StravaError(`Strava activity request failed (${res.status})`, res.status);
+  return { activity: await res.json(), rate };
+}
+
+/** "Half-Marathon" -> "half-marathon", "1 mile" -> "1 mile". */
+export function effortKey(name) {
+  return String(name).trim().toLowerCase();
+}
+
+/**
+ * Strava's best efforts for one run: the fastest time for each standard distance
+ * found anywhere inside it (e.g. the fastest 5 km of an 8 km run).
+ * Returns { "5k": seconds, "1 mile": seconds, ... }.
+ */
+export function mapBestEfforts(detail) {
+  const efforts = {};
+  for (const e of detail?.best_efforts || []) {
+    if (!e?.name || !Number.isFinite(e.elapsed_time)) continue;
+    const key = effortKey(e.name);
+    if (efforts[key] == null || e.elapsed_time < efforts[key]) efforts[key] = e.elapsed_time;
+  }
+  return efforts;
+}
+
 export function isRun(activity) {
   return activity.type === 'Run';
 }

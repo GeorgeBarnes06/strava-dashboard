@@ -4,6 +4,14 @@ import polyline from '@mapbox/polyline';
 
 const DAY_MS = 86400000;
 
+const EFFORT_DISTANCES = [
+  ['1 mile', 1609.344],
+  ['5k', 5000],
+  ['10k', 10000],
+  ['half-marathon', 21097.5],
+  ['marathon', 42195],
+];
+
 // Small seeded PRNG so every visitor sees the same data.
 function mulberry32(seed) {
   return () => {
@@ -90,7 +98,17 @@ function generateRuns(now = new Date()) {
     const hrBase = isRace ? 172 : kind === 'tempo' ? 162 : kind === 'long' ? 148 : 143;
     const hr = hrBase - 6 * progress + (rand() - 0.5) * 8;
 
+    // Best efforts: the fastest stretch inside a run is a little quicker than its average.
+    const bestEfforts = {};
+    for (const [key, meters] of EFFORT_DISTANCES) {
+      if (meters > distance) continue;
+      const surge = 1 - 0.035 * (1 - meters / distance) - rand() * 0.015;
+      bestEfforts[key] = Math.round((meters / 1000) * pace * surge);
+    }
+
     runs.push({
+      bestEfforts,
+      effortsChecked: true,
       id: id++,
       name,
       sportType: 'Run',

@@ -8,6 +8,9 @@ import {
   refreshAccessToken,
   tokenNeedsRefresh,
   fetchActivityPage,
+  fetchActivityDetail,
+  mapBestEfforts,
+  nearRateLimit,
   isRun,
   mapActivity,
   mapAthlete,
@@ -105,6 +108,8 @@ function publicActivity(doc) {
     isRace: doc.isRace,
     startDate: doc.startDate,
     hasRoute: Boolean(doc.summaryPolyline),
+    bestEfforts: doc.bestEfforts || null,
+    effortsChecked: Boolean(doc.bestEffortsFetchedAt),
   };
 }
 
@@ -312,10 +317,54 @@ app.post('/api/activities/sync', requireAuth, async (req, res) => {
     hasMore = page > MAX_PAGES_PER_SYNC;
   }
 
+  const efforts = hasMore ? { checked: 0, rateLimited: false } : await backfillBestEfforts(athleteId, accessToken);
+  const effortsPending = await activities.countDocuments({ athleteId, bestEffortsFetchedAt: null });
+
   const lastSyncedAt = new Date();
   await athletes.updateOne({ athleteId }, { $set: { lastSyncedAt } });
-  res.json({ fetched, saved, hasMore, lastSyncedAt });
+  res.json({
+    fetched,
+    saved,
+    hasMore,
+    lastSyncedAt,
+    effortsChecked: efforts.checked,
+    effortsPending,
+    rateLimited: efforts.rateLimited,
+  });
 });
+
+// Best efforts (fastest 1 mile / 5K / 10K / ... inside each run) only come from the
+// per-activity endpoint, so they cost one request per run. Fetch a batch per sync,
+// fastest runs first (that's where PBs are), and stop well before Strava's rate limit.
+// Later syncs pick up where this one stopped.
+const EFFORTS_PER_SYNC = 80;
+
+async function backfillBestEfforts(athleteId, accessToken) {
+  const candidates = await activities
+    .aggregate([
+      { $match: { athleteId, bestEffortsFetchedAt: null } },
+      { $addFields: { speed: { $cond: [{ $gt: ['$movingTime', 0] }, { $divide: ['$distance', '$movingTime'] }, 0] } } },
+      { $sort: { speed: -1 } },
+      { $limit: EFFORTS_PER_SYNC },
+      { $project: { stravaId: 1 } },
+    ])
+    .toArray();
+
+  let checked = 0;
+  for (const { stravaId } of candidates) {
+    const result = await fetchActivityDetail({ accessToken, id: stravaId });
+    if (result.rateLimited) return { checked, rateLimited: true };
+
+    await activities.updateOne(
+      { athleteId, stravaId },
+      { $set: { bestEfforts: result.activity ? mapBestEfforts(result.activity) : {}, bestEffortsFetchedAt: new Date() } }
+    );
+    checked += 1;
+
+    if (nearRateLimit(result.rate)) return { checked, rateLimited: true };
+  }
+  return { checked, rateLimited: false };
+}
 
 // --- Production: serve the built frontend ------------------------------------
 

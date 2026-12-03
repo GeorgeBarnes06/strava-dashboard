@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  bestEffortsFor,
   distanceWindow,
+  effortsPendingCount,
   filterByDateRange,
   filterByDistance,
   linearRegression,
@@ -154,5 +156,29 @@ describe('weekly volume', () => {
     expect(weeks).toHaveLength(4);
     expect(weeks.map((w) => w.distance)).toEqual([0, 10000, 0, 13000]);
     expect(weeks[3].count).toBe(2);
+  });
+});
+
+describe('best efforts', () => {
+  const runs = [
+    { id: 1, distance: 5030, bestEfforts: { '5k': 1245 }, effortsChecked: true },
+    { id: 2, distance: 8050, bestEfforts: { '5k': 1170, '1 mile': 362 }, effortsChecked: true },
+    { id: 3, distance: 3000, bestEfforts: { '1 mile': 380 }, effortsChecked: true },
+    { id: 4, distance: 6000, bestEfforts: null, effortsChecked: false },
+  ];
+
+  it('finds efforts inside longer runs, fastest first', () => {
+    expect(bestEffortsFor(runs, '5k').map((e) => [e.activity.id, e.time])).toEqual([
+      [2, 1170],
+      [1, 1245],
+    ]);
+  });
+
+  it('returns nothing for custom distances without an effort key', () => {
+    expect(bestEffortsFor(runs, undefined)).toEqual([]);
+  });
+
+  it('counts runs still waiting to be checked', () => {
+    expect(effortsPendingCount(runs)).toBe(1);
   });
 });
